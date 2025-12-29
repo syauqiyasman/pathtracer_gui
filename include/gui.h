@@ -13,12 +13,9 @@ typedef struct {
 
     // Control panel
     GtkWidget* control_frame;
-    GtkWidget* width_spin;
-    GtkWidget* height_spin;
     GtkWidget* samples_spin;
     GtkWidget* depth_spin;
     GtkWidget* threads_spin;
-    GtkWidget* scene_combo;
     GtkWidget* render_button;
     GtkWidget* albedo_button;
     GtkWidget* depth_button;
@@ -48,6 +45,10 @@ typedef struct {
     // Settings
     RenderSettings settings;
     char* current_scene_name;
+
+    // Seed
+    uint64_t scene_seed;
+    GtkWidget* seed_spin;
 } GuiApp;
 
 // GUI functions

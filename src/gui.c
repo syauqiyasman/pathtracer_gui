@@ -89,6 +89,20 @@ GuiApp* gui_app_create(void) {
     GtkWidget* control_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
     gtk_box_pack_start(GTK_BOX(app->main_box), control_box, FALSE, FALSE, 0);
 
+    GtkWidget *title_label = gtk_label_new(NULL);
+
+    gtk_label_set_markup(
+        GTK_LABEL(title_label),
+        "<b><span size='18000'>Cornell Box Dataset</span></b>"
+    );
+
+    gtk_widget_set_halign(title_label, GTK_ALIGN_CENTER);
+
+    gtk_widget_set_margin_top(title_label, 10);
+    gtk_widget_set_margin_bottom(title_label, 10);
+    gtk_box_pack_start(GTK_BOX(control_box), title_label, FALSE, FALSE, 0);
+
+
     // Control frame
     app->control_frame = gtk_frame_new("Render Settings");
     gtk_box_pack_start(GTK_BOX(control_box), app->control_frame, FALSE, FALSE, 0);
@@ -101,33 +115,15 @@ GuiApp* gui_app_create(void) {
 
     int row = 0;
 
-    // Scene selection
-    gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Scene:"), 0, row, 1, 1);
-    app->scene_combo = gtk_combo_box_text_new();
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Cornell Box");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Random Spheres");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Glass Spheres");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Metal Spheres");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Studio Lighting");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app->scene_combo), "Material Blending");
-    gtk_combo_box_set_active(GTK_COMBO_BOX(app->scene_combo), 0);
-    gtk_grid_attach(GTK_GRID(control_grid), app->scene_combo, 1, row++, 1, 1);
-
-    // Resolution controls
-    gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Width:"), 0, row, 1, 1);
-    app->width_spin = gtk_spin_button_new_with_range(100, 1920, 10);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->width_spin), 800);
-    gtk_grid_attach(GTK_GRID(control_grid), app->width_spin, 1, row++, 1, 1);
-
-    gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Height:"), 0, row, 1, 1);
-    app->height_spin = gtk_spin_button_new_with_range(100, 1080, 10);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->height_spin), 600);
-    gtk_grid_attach(GTK_GRID(control_grid), app->height_spin, 1, row++, 1, 1);
+    gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Scene Seed:"), 0, row, 1, 1);
+    app->seed_spin = gtk_spin_button_new_with_range(1, 999999999, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->seed_spin), 1);
+    gtk_grid_attach(GTK_GRID(control_grid), app->seed_spin, 1, row++, 1, 1);
 
     // Quality controls
     gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Samples:"), 0, row, 1, 1);
     app->samples_spin = gtk_spin_button_new_with_range(1, 10000, 10);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->samples_spin), 100);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->samples_spin), 128);
     gtk_grid_attach(GTK_GRID(control_grid), app->samples_spin, 1, row++, 1, 1);
 
     gtk_grid_attach(GTK_GRID(control_grid), gtk_label_new("Max Depth:"), 0, row, 1, 1);
@@ -201,16 +197,15 @@ GuiApp* gui_app_create(void) {
     g_signal_connect(app->window, "destroy", G_CALLBACK(on_window_destroy), app);
     g_signal_connect(app->render_button, "clicked", G_CALLBACK(on_render_beauty_clicked), app);
     g_signal_connect(app->save_button, "clicked", G_CALLBACK(on_save_clicked), app);
-    g_signal_connect(app->scene_combo, "changed", G_CALLBACK(on_scene_changed), app);
     g_signal_connect(app->albedo_button, "clicked", G_CALLBACK(on_render_albedo_clicked), app);
     g_signal_connect(app->depth_button, "clicked", G_CALLBACK(on_render_depth_clicked), app);
     g_signal_connect(app->normal_button, "clicked", G_CALLBACK(on_render_normal_clicked), app);
     g_signal_connect(app->save_exr_button, "clicked", G_CALLBACK(on_save_exr_clicked), app);
 
     // Initialize render settings
-    app->settings.width = 800;
-    app->settings.height = 600;
-    app->settings.samples_per_pixel = 100;
+    app->settings.width = 512;
+    app->settings.height = 512;
+    app->settings.samples_per_pixel = 128;
     app->settings.max_depth = 50;
     app->settings.num_threads = 8;
     app->settings.use_bvh = true;
@@ -290,83 +285,20 @@ void update_image_display(GuiApp* app) {
 }
 
 // Create scene based on selection
-static Scene* create_scene(const char* name) {
-    if (strcmp(name, "Cornell Box") == 0) {
-        return create_cornell_box();
-    } else if (strcmp(name, "Random Spheres") == 0) {
-        return create_random_spheres();
-    } else if (strcmp(name, "Glass Spheres") == 0) {
-        return create_glass_spheres();
-    } else if (strcmp(name, "Metal Spheres") == 0) {
-        return create_metal_spheres();
-    } else if (strcmp(name, "Studio Lighting") == 0) {
-        return create_studio_lighting();
-    } else if (strcmp(name, "Material Blending") == 0) {
-        return create_material_blend();
-    }
-
-    return create_cornell_box();
+static Scene* create_scene(uint64_t seed) {
+    return create_cornell_box(seed);
 }
 
 // Create camera for scene
-static Camera* create_camera_for_scene(const char* name, float aspect) {
+static Camera* create_camera_for_scene(float aspect) {
     Camera* cam = (Camera*)malloc(sizeof(Camera));
 
-    if (strcmp(name, "Cornell Box") == 0) {
-        *cam = camera_create(
-            vec3_create(278, 278, -800),
-            vec3_create(278, 278, 0),
-            vec3_create(0, 1, 0),
-            40.0f, aspect, 0.0f, 10.0f
-        );
-    } else if (strcmp(name, "Random Spheres") == 0) {
-        // Wide angle view to capture the random field with hero spheres
-        *cam = camera_create(
-            vec3_create(13, 2, 3),
-            vec3_create(0, 0.5f, 0),
-            vec3_create(0, 1, 0),
-            20.0f, aspect, 0.1f, 10.0f
-        );
-    } else if (strcmp(name, "Glass Spheres") == 0) {
-        // Elevated view to see the 7x7 grid pattern
-        *cam = camera_create(
-            vec3_create(-8, 6, 8),
-            vec3_create(0, 1, 0),
-            vec3_create(0, 1, 0),
-            45.0f, aspect, 0.0f, 15.0f
-        );
-    } else if (strcmp(name, "Metal Spheres") == 0) {
-        // Side view to showcase the metallic lineup and reflections
-        *cam = camera_create(
-            vec3_create(0, 2.5f, -10),
-            vec3_create(0, 1, 0),
-            vec3_create(0, 1, 0),
-            50.0f, aspect, 0.0f, 10.0f
-        );
-    } else if (strcmp(name, "Studio Lighting") == 0) {
-        *cam = camera_create(
-            vec3_create(0, 2, 8),
-            vec3_create(0, 1, -2),
-            vec3_create(0, 1, 0),
-            40.0f, aspect, 0.05f, 10.0f
-        );
-    } else if (strcmp(name, "Material Blending") == 0) {
-        *cam = camera_create(
-            vec3_create(0, 2, 10),
-            vec3_create(0, 1, 0),
-            vec3_create(0, 1, 0),
-            45.0f, aspect, 0.1f, 12.0f
-        );
-    } else {
-        // Default camera for any future scenes
-        *cam = camera_create(
-            vec3_create(10, 8, -15),   // Posisi kamera
-            vec3_create(0, 2, 0),      // Titik fokus scene
-            vec3_create(0, 1, 0),      // Up vector
-            45.0f, aspect,             // FOV & aspect
-            0.1f, 50.0f                // Aperture & focus distance
-        );
-    }
+    *cam = camera_create(
+        vec3_create(278, 278, -762),
+        vec3_create(278, 278, 0),
+        vec3_create(0, 1, 0),
+        40.0f, aspect, 0.0f, 10.0f
+    );
 
     return cam;
 }
@@ -483,19 +415,14 @@ void on_render_clicked(GtkButton* button, gpointer user_data) {
     }
 
     // Update settings from GUI
-    app->settings.width = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->width_spin));
-    app->settings.height = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->height_spin));
+    app->scene_seed = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->seed_spin));
     app->settings.samples_per_pixel = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->samples_spin));
     app->settings.max_depth = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->depth_spin));
     app->settings.num_threads = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(app->threads_spin));
 
-    // Get scene name
-    const char* scene_name = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(app->scene_combo));
-    if (!scene_name) scene_name = "Cornell Box";
-
     // Create scene and camera
     if (app->scene) scene_destroy(app->scene);
-    app->scene = create_scene(scene_name);
+    app->scene = create_scene(app->scene_seed);
 
     // Build BVH
     gtk_label_set_text(GTK_LABEL(app->status_label), "Building BVH...");
@@ -504,7 +431,7 @@ void on_render_clicked(GtkButton* button, gpointer user_data) {
     // Create camera
     if (app->camera) free(app->camera);
     float aspect = (float)app->settings.width / app->settings.height;
-    app->camera = create_camera_for_scene(scene_name, aspect);
+    app->camera = create_camera_for_scene(aspect);
 
     // Start rendering
     pthread_mutex_lock(&app->render_mutex);
