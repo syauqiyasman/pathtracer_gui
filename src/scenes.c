@@ -4,59 +4,163 @@
 
 #define MAX_OBJS 10
 #define MAX_TRIES 100
+#define ZONE_JITTER 20.0f
+
+typedef enum {
+    OBJ_SPHERE,
+    OBJ_CUBE,
+    OBJ_CYLINDER
+} ObjType;
 
 typedef struct {
+    ObjType type;
     Vec3 pos;
+
+    // Untuk sphere
     float radius;
+
+    // Untuk cube (AABB half extent)
+    Vec3 half_size;
+
+    // Untuk cylinder
+    float cyl_radius;
+    float cyl_half_height;
 } ObjBounds;
 
+Vec3 rotate_x(Vec3 v, float a) {
+    float c = cosf(a), s = sinf(a);
+    return vec3_create(v.x, c*v.y - s*v.z, s*v.y + c*v.z);
+}
+
+Vec3 rotate_y(Vec3 v, float a) {
+    float c = cosf(a), s = sinf(a);
+    return vec3_create(c*v.x + s*v.z, v.y, -s*v.x + c*v.z);
+}
+
+Vec3 rotate_z(Vec3 v, float a) {
+    float c = cosf(a), s = sinf(a);
+    return vec3_create(c*v.x - s*v.y, s*v.x + c*v.y, v.z);
+}
+
+Vec3 rotate_euler(Vec3 v, Vec3 rot) {
+    v = rotate_x(v, rot.x);
+    v = rotate_y(v, rot.y);
+    v = rotate_z(v, rot.z);
+    return v;
+}
+
+float clamp(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+bool intersect_sphere_sphere(Vec3 p1, float r1, Vec3 p2, float r2) {
+    float d = vec3_length(vec3_sub(p1, p2));
+    return d < (r1 + r2);
+}
+
+bool intersect_sphere_aabb(Vec3 c, float r, Vec3 box_center, Vec3 h) {
+    Vec3 d = vec3_sub(c, box_center);
+
+    float dx = fmaxf(fabsf(d.x) - h.x, 0.0f);
+    float dy = fmaxf(fabsf(d.y) - h.y, 0.0f);
+    float dz = fmaxf(fabsf(d.z) - h.z, 0.0f);
+
+    float dist2 = dx*dx + dy*dy + dz*dz;
+    return dist2 < r*r;
+}
+
+bool intersect_sphere_cylinder(Vec3 c, float r,
+                               Vec3 cyl_pos,
+                               float cyl_r, float cyl_hh)
+{
+    // horizontal distance (XZ)
+    float dx = c.x - cyl_pos.x;
+    float dz = c.z - cyl_pos.z;
+    float dist_xz = sqrtf(dx*dx + dz*dz);
+
+    float dy = fabsf(c.y - cyl_pos.y);
+
+    bool hit_radial = dist_xz < (r + cyl_r);
+    bool hit_height = dy < (r + cyl_hh);
+
+    return hit_radial && hit_height;
+}
+
 bool check_intersect(Vec3 center, float radius, ObjBounds* objs, int count) {
-    // Check wall boundaries
     float margin = radius + 20.0f;
+
+    // Wall check
     if (center.x < margin || center.x > (555.0f - margin)) return true;
     if (center.z < margin || center.z > (555.0f - margin)) return true;
 
-    // Check other objects
     for (int i = 0; i < count; i++) {
-        float dist = vec3_length(vec3_sub(center, objs[i].pos));
-        if (dist < (radius + objs[i].radius + 30.0f)) return true; // Add spacing
+        ObjBounds* o = &objs[i];
+
+        bool hit = false;
+
+        switch (o->type) {
+        case OBJ_SPHERE:
+            hit = intersect_sphere_sphere(center, radius, o->pos, o->radius);
+            break;
+
+        case OBJ_CUBE:
+            hit = intersect_sphere_aabb(center, radius, o->pos, o->half_size);
+            break;
+
+        case OBJ_CYLINDER:
+            hit = intersect_sphere_cylinder(
+                center, radius,
+                o->pos,
+                o->cyl_radius,
+                o->cyl_half_height
+            );
+            break;
+        }
+
+        if (hit) return true;
     }
     return false;
 }
 
-void scene_add_cube(Scene* scene, Vec3 pos, Vec3 size, Material mat) {
-    Vec3 p0 = vec3_sub(pos, vec3_scale(size, 0.5f)); // Center the cube
-    Vec3 p1 = vec3_add(p0, vec3_create(size.x, 0, 0));
-    Vec3 p2 = vec3_add(p0, vec3_create(size.x, size.y, 0));
-    Vec3 p3 = vec3_add(p0, vec3_create(0, size.y, 0));
-    Vec3 p4 = vec3_add(p0, vec3_create(0, 0, size.z));
-    Vec3 p5 = vec3_add(p0, vec3_create(size.x, 0, size.z));
-    Vec3 p6 = vec3_add(p0, vec3_create(size.x, size.y, size.z));
-    Vec3 p7 = vec3_add(p0, vec3_create(0, size.y, size.z));
+void scene_add_cube(Scene* scene, Vec3 center, Vec3 size, Vec3 rotation, Material mat) {
+    Vec3 h = vec3_scale(size, 0.5f);
 
-    // Front
-    scene_add_triangle(scene, p0, p1, p2, mat);
-    scene_add_triangle(scene, p0, p2, p3, mat);
+    // Local space vertices
+    Vec3 v[8] = {
+        vec3_create(-h.x, -h.y, -h.z),
+        vec3_create( h.x, -h.y, -h.z),
+        vec3_create( h.x,  h.y, -h.z),
+        vec3_create(-h.x,  h.y, -h.z),
+        vec3_create(-h.x, -h.y,  h.z),
+        vec3_create( h.x, -h.y,  h.z),
+        vec3_create( h.x,  h.y,  h.z),
+        vec3_create(-h.x,  h.y,  h.z)
+    };
 
-    // Back
-    scene_add_triangle(scene, p5, p4, p7, mat);
-    scene_add_triangle(scene, p5, p7, p6, mat);
+    // Rotate + translate to world
+    for (int i = 0; i < 8; i++) {
+        v[i] = rotate_euler(v[i], rotation);
+        v[i] = vec3_add(v[i], center);
+    }
 
-    // Left
-    scene_add_triangle(scene, p4, p0, p3, mat);
-    scene_add_triangle(scene, p4, p3, p7, mat);
+    // Faces (CCW)
+    int f[12][3] = {
+        {0,1,2},{0,2,3}, // front
+        {5,4,7},{5,7,6}, // back
+        {4,0,3},{4,3,7}, // left
+        {1,5,6},{1,6,2}, // right
+        {3,2,6},{3,6,7}, // top
+        {4,5,1},{4,1,0}  // bottom
+    };
 
-    // Right
-    scene_add_triangle(scene, p1, p5, p6, mat);
-    scene_add_triangle(scene, p1, p6, p2, mat);
-
-    // Top
-    scene_add_triangle(scene, p3, p2, p6, mat);
-    scene_add_triangle(scene, p3, p6, p7, mat);
-
-    // Bottom
-    scene_add_triangle(scene, p4, p5, p1, mat);
-    scene_add_triangle(scene, p4, p1, p0, mat);
+    for (int i = 0; i < 12; i++) {
+        scene_add_triangle(scene,
+            v[f[i][0]],
+            v[f[i][1]],
+            v[f[i][2]],
+            mat
+        );
+    }
 }
 
 void scene_add_cylinder(Scene* scene, Vec3 pos, float radius, float height, int segments, Material mat) {
@@ -172,98 +276,150 @@ Scene* create_cornell_box(uint64_t seed) {
         float z_min, z_max;
     } Zone;
 
-    Zone zones[6] = {
-        {80, 220, 80, 220},      // Zone 0: Front-left
-        {200, 360, 80, 220},     // Zone 1: Front-center
-        {335, 475, 80, 240},     // Zone 2: Front-right
-        {80, 220, 280, 450},     // Zone 3: Back-left
-        {200, 360, 280, 450},    // Zone 4: Back-center
-        {335, 475, 280, 450}     // Zone 5: Back-right
+    Zone zones[3] = {
+        // Left
+        {90, 180, 120, 430},
+        // Center
+        {240, 315, 120, 430},
+        // Right
+        {375, 465, 120, 430}
     };
 
     // Shuffle zones untuk random assignment
-    int zone_indices[6] = {0, 1, 2, 3, 4, 5};
-    for (int i = 5; i > 0; i--) {
+    int zone_indices[3] = {0, 2, 1};
+    for (int i = 2; i > 0; i--) {
         int j = (int)(rng_float(&rng) * (i + 1));
         int temp = zone_indices[i];
         zone_indices[i] = zone_indices[j];
         zone_indices[j] = temp;
     }
 
-    // ===== Objects with randomized zones and materials =====
+    // Tentukan urutan prioritas: kiri (0) atau kanan (2) dulu, lalu sisi lain, lalu tengah (1)
+    int preferred_side = (rng_float(&rng) < 0.5f) ? 0 : 2; // 0 = Left, 2 = Right
+    int other_side = (preferred_side == 0) ? 2 : 0;
+    int zone_order[3] = { preferred_side, other_side, 1 }; // last = center
+
+    // ===== Objects with prioritized zones and materials =====
     ObjBounds objs[MAX_OBJS];
     int count = 0;
 
-    // Sphere - Random zone
+    // Helper lambda-style: coba tempatkan satu objek dengan callback pembuatan
+    // (di C tanpa lambda, kita lakukan manual per objek, tapi pola sama)
+
+    // Sphere - coba zone sesuai prioritas
     {
-        Zone zone = zones[zone_indices[0]];
-        int tries = 0;
-        while (tries < MAX_TRIES) {
-            float r = rng_float_range(&rng, 65, 95);
-            Vec3 pos = vec3_create(
-                rng_float_range(&rng, zone.x_min, zone.x_max),
-                r,
-                rng_float_range(&rng, zone.z_min, zone.z_max)
-            );
-            if (!check_intersect(pos, r, objs, count)) {
-                Material mat = generate_random_material(&rng);
-                scene_add_sphere(scene, pos, r, mat);
-                objs[count].pos = pos;
-                objs[count].radius = r;
-                count++;
-                break;
+        bool placed = false;
+        for (int zi = 0; zi < 3 && !placed; zi++) {
+            Zone zone = zones[zone_order[zi]];
+            int tries = 0;
+            while (tries < MAX_TRIES) {
+                float r = rng_float_range(&rng, 90, 130);  // radius
+                float x = rng_float_range(&rng, zone.x_min, zone.x_max);
+                float z = rng_float_range(&rng, zone.z_min, zone.z_max);
+
+                x += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+                z += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+
+                x = clamp(x, zone.x_min, zone.x_max);
+                z = clamp(z, zone.z_min, zone.z_max);
+
+                Vec3 pos = vec3_create(x, r, z);
+                if (!check_intersect(pos, r, objs, count)) {
+                    Material mat = generate_random_material(&rng);
+                    scene_add_sphere(scene, pos, r, mat);
+                    objs[count] = (ObjBounds){
+                        .type = OBJ_SPHERE,
+                        .pos = pos,
+                        .radius = r
+                    };
+                    count++;
+                    placed = true;
+                    break;
+                }
+                tries++;
             }
-            tries++;
+            // Jika ditempatkan, jangan coba zona berikutnya
         }
     }
 
-    // Cube - Random zone
+    // Cube - coba zone sesuai prioritas
     {
-        Zone zone = zones[zone_indices[1]];
-        int tries = 0;
-        while (tries < MAX_TRIES) {
-            float cube_size = rng_float_range(&rng, 90, 130);
-            Vec3 size_cube = vec3_create(cube_size, cube_size, cube_size);
-            float r = cube_size * 0.866f;
-            Vec3 pos = vec3_create(
-                rng_float_range(&rng, zone.x_min, zone.x_max),
-                cube_size * 0.5f,
-                rng_float_range(&rng, zone.z_min, zone.z_max)
-            );
-            if (!check_intersect(pos, r, objs, count)) {
-                Material mat = generate_random_material(&rng);
-                scene_add_cube(scene, pos, size_cube, mat);
-                objs[count].pos = pos;
-                objs[count].radius = r;
-                count++;
-                break;
+        bool placed = false;
+        for (int zi = 0; zi < 3 && !placed; zi++) {
+            Zone zone = zones[zone_order[zi]];
+            int tries = 0;
+            while (tries < MAX_TRIES) {
+                float cube_size = rng_float_range(&rng, 130, 180);
+                float height = rng_float_range(&rng, 130, 500); // tinggi Y
+                Vec3 size_cube = vec3_create(cube_size, height, cube_size);
+                Vec3 rotation = vec3_create(
+                    0, // pitch
+                    rng_float_range(&rng, -0.8f, 0.8f), // yaw
+                    0  // roll
+                );
+                float r = cube_size * 0.866f; // bounding radius
+                float x = rng_float_range(&rng, zone.x_min, zone.x_max);
+                float z = rng_float_range(&rng, zone.z_min, zone.z_max);
+
+                x += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+                z += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+
+                x = clamp(x, zone.x_min, zone.x_max);
+                z = clamp(z, zone.z_min, zone.z_max);
+
+                Vec3 pos = vec3_create(x, cube_size * 0.5f, z);
+                if (!check_intersect(pos, r, objs, count)) {
+                    Material mat = generate_random_material(&rng);
+                    scene_add_cube(scene, pos, size_cube, rotation, mat);
+                    objs[count] = (ObjBounds){
+                        .type = OBJ_CUBE,
+                        .pos = pos,
+                        .half_size = vec3_scale(size_cube, 0.5f)
+                    };
+                    count++;
+                    placed = true;
+                    break;
+                }
+                tries++;
             }
-            tries++;
         }
     }
 
-    // Cylinder - Random zone
+    // Cylinder - coba zone sesuai prioritas
     {
-        Zone zone = zones[zone_indices[2]];
-        int tries = 0;
-        while (tries < MAX_TRIES) {
-            float cyl_r = rng_float_range(&rng, 45, 65);
-            float cyl_h = rng_float_range(&rng, 140, 200);
-            Vec3 pos = vec3_create(
-                rng_float_range(&rng, zone.x_min, zone.x_max),
-                cyl_h * 0.5f,
-                rng_float_range(&rng, zone.z_min, zone.z_max)
-            );
-            float r = fmax(cyl_r, cyl_h * 0.5f);
-            if (!check_intersect(pos, r, objs, count)) {
-                Material mat = generate_random_material(&rng);
-                scene_add_cylinder(scene, pos, cyl_r, cyl_h, 64, mat);
-                objs[count].pos = pos;
-                objs[count].radius = r;
-                count++;
-                break;
+        bool placed = false;
+        for (int zi = 0; zi < 3 && !placed; zi++) {
+            Zone zone = zones[zone_order[zi]];
+            int tries = 0;
+            while (tries < MAX_TRIES) {
+                float cyl_r = rng_float_range(&rng, 65, 90);
+                float cyl_h = rng_float_range(&rng, 200, 500);
+                float x = rng_float_range(&rng, zone.x_min, zone.x_max);
+                float z = rng_float_range(&rng, zone.z_min, zone.z_max);
+
+                x += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+                z += rng_float_range(&rng, -ZONE_JITTER, ZONE_JITTER);
+
+                x = clamp(x, zone.x_min, zone.x_max);
+                z = clamp(z, zone.z_min, zone.z_max);
+
+                Vec3 pos = vec3_create(x, cyl_h * 0.5f, z);
+                float r = fmax(cyl_r, cyl_h * 0.5f);
+                if (!check_intersect(pos, r, objs, count)) {
+                    Material mat = generate_random_material(&rng);
+                    scene_add_cylinder(scene, pos, cyl_r, cyl_h, 256, mat);
+                    objs[count] = (ObjBounds){
+                        .type = OBJ_CYLINDER,
+                        .pos = pos,
+                        .cyl_radius = cyl_r,
+                        .cyl_half_height = cyl_h * 0.5f
+                    };
+                    count++;
+                    placed = true;
+                    break;
+                }
+                tries++;
             }
-            tries++;
         }
     }
 
