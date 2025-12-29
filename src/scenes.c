@@ -127,30 +127,47 @@ void scene_add_cube(Scene* scene, Vec3 center, Vec3 size, Vec3 rotation, Materia
 
     // Local space vertices
     Vec3 v[8] = {
-        vec3_create(-h.x, -h.y, -h.z),
-        vec3_create( h.x, -h.y, -h.z),
-        vec3_create( h.x,  h.y, -h.z),
-        vec3_create(-h.x,  h.y, -h.z),
-        vec3_create(-h.x, -h.y,  h.z),
-        vec3_create( h.x, -h.y,  h.z),
-        vec3_create( h.x,  h.y,  h.z),
-        vec3_create(-h.x,  h.y,  h.z)
+        vec3_create(-h.x, -h.y, -h.z), // 0
+        vec3_create( h.x, -h.y, -h.z), // 1
+        vec3_create( h.x,  h.y, -h.z), // 2
+        vec3_create(-h.x,  h.y, -h.z), // 3
+        vec3_create(-h.x, -h.y,  h.z), // 4
+        vec3_create( h.x, -h.y,  h.z), // 5
+        vec3_create( h.x,  h.y,  h.z), // 6
+        vec3_create(-h.x,  h.y,  h.z)  // 7
     };
 
-    // Rotate + translate to world
+    // Rotate + translate
     for (int i = 0; i < 8; i++) {
         v[i] = rotate_euler(v[i], rotation);
         v[i] = vec3_add(v[i], center);
     }
 
-    // Faces (CCW)
+    // Faces (CCW from outside)
     int f[12][3] = {
-        {0,1,2},{0,2,3}, // front
-        {5,4,7},{5,7,6}, // back
-        {4,0,3},{4,3,7}, // left
-        {1,5,6},{1,6,2}, // right
-        {3,2,6},{3,6,7}, // top
-        {4,5,1},{4,1,0}  // bottom
+        // Back (-Z)
+        {0, 2, 1},
+        {0, 3, 2},
+
+        // Front (+Z)
+        {4, 5, 6},
+        {4, 6, 7},
+
+        // Left (-X)
+        {0, 4, 7},
+        {0, 7, 3},
+
+        // Right (+X)
+        {1, 2, 6},
+        {1, 6, 5},
+
+        // Bottom (-Y)
+        {0, 1, 5},
+        {0, 5, 4},
+
+        // Top (+Y)
+        {3, 7, 6},
+        {3, 6, 2}
     };
 
     for (int i = 0; i < 12; i++) {
@@ -179,11 +196,11 @@ void scene_add_cylinder(Scene* scene, Vec3 pos, float radius, float height, int 
         Vec3 bottom1 = vec3_add(bottom_center, vec3_create(radius * cos(angle1), 0, radius * sin(angle1)));
 
         // Side rectangles as two triangles
-        scene_add_triangle(scene, bottom0, bottom1, top1, mat);
-        scene_add_triangle(scene, bottom0, top1, top0, mat);
+        scene_add_triangle(scene, bottom0, top1, bottom1, mat);
+        scene_add_triangle(scene, bottom0, top0, top1, mat);
 
         // Top cap
-        scene_add_triangle(scene, top_center, top0, top1, mat);
+        scene_add_triangle(scene, top_center, top1, top0, mat);
 
         // Bottom cap
         scene_add_triangle(scene, bottom_center, bottom1, bottom0, mat);
