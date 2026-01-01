@@ -4,6 +4,7 @@
 #include <gtk/gtk.h>
 #include <pthread.h>
 #include "pathtracer.h"
+#include "scenes.h"
 
 // GUI Application structure
 typedef struct {
@@ -18,11 +19,8 @@ typedef struct {
     GtkWidget* samples_spin;
     GtkWidget* depth_spin;
     GtkWidget* threads_spin;
-    GtkWidget* scene_combo;
     GtkWidget* render_button;
-    GtkWidget* albedo_button;
-    GtkWidget* depth_button;
-    GtkWidget* normal_button;
+    GtkWidget* deep_learning_button;
     GtkWidget* save_exr_button;
     GtkWidget* save_button;
     GtkWidget* progress_bar;
@@ -33,8 +31,8 @@ typedef struct {
     GtkWidget* image_widget;
 
     // Rendering state
-    Scene* scene;
-    Camera* camera;
+    SceneWithCamera* sceneWithCamera;
+    RenderMode active_render;
     Image* render_image;
     GdkPixbuf* display_pixbuf;
 
@@ -48,6 +46,10 @@ typedef struct {
     // Settings
     RenderSettings settings;
     char* current_scene_name;
+
+    // Seed
+    uint64_t seed;
+    GtkWidget* seed_spin;
 } GuiApp;
 
 // GUI functions

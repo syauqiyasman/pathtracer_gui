@@ -5,6 +5,7 @@
 #include "ray.h"
 #include "random.h"
 #include <math.h>
+#include <stdlib.h>
 
 typedef struct {
     Vec3 origin;
@@ -15,7 +16,7 @@ typedef struct {
     float lens_radius;
 } Camera;
 
-static inline Camera camera_create(
+static inline Camera* camera_create(
     Vec3 lookfrom,
     Vec3 lookat,
     Vec3 vup,
@@ -24,30 +25,35 @@ static inline Camera camera_create(
     float aperture,
     float focus_dist
 ) {
-    Camera cam;
+    Camera* cam = (Camera*)malloc(sizeof(Camera));
+    if (!cam) return NULL;
 
     float theta = vfov * M_PI / 180.0f;
     float half_height = tanf(theta / 2.0f);
     float half_width = aspect * half_height;
 
-    cam.w = vec3_normalize(vec3_sub(lookfrom, lookat));
-    cam.u = vec3_normalize(vec3_cross(vup, cam.w));
-    cam.v = vec3_cross(cam.w, cam.u);
+    cam->w = vec3_normalize(vec3_sub(lookfrom, lookat));
+    cam->u = vec3_normalize(vec3_cross(vup, cam->w));
+    cam->v = vec3_cross(cam->w, cam->u);
 
-    cam.origin = lookfrom;
-    cam.lower_left_corner = vec3_sub(
+    cam->origin = lookfrom;
+    cam->lower_left_corner = vec3_sub(
         vec3_sub(
-            vec3_sub(cam.origin, vec3_scale(cam.u, half_width * focus_dist)),
-            vec3_scale(cam.v, half_height * focus_dist)
+            vec3_sub(cam->origin, vec3_scale(cam->u, half_width * focus_dist)),
+            vec3_scale(cam->v, half_height * focus_dist)
         ),
-        vec3_scale(cam.w, focus_dist)
+        vec3_scale(cam->w, focus_dist)
     );
 
-    cam.horizontal = vec3_scale(cam.u, 2.0f * half_width * focus_dist);
-    cam.vertical = vec3_scale(cam.v, 2.0f * half_height * focus_dist);
-    cam.lens_radius = aperture / 2.0f;
+    cam->horizontal = vec3_scale(cam->u, 2.0f * half_width * focus_dist);
+    cam->vertical = vec3_scale(cam->v, 2.0f * half_height * focus_dist);
+    cam->lens_radius = aperture / 2.0f;
 
     return cam;
+}
+
+static inline void camera_destroy(Camera* cam) {
+    if (cam) free(cam);
 }
 
 static inline Ray camera_get_ray(const Camera* cam, float s, float t, RNG* rng) {

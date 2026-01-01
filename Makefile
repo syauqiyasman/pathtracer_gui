@@ -29,6 +29,13 @@ CPP_OBJS = $(CPP_SRCS:.cpp=.o)
 MINIZ_SRC = $(SRC_DIR)/miniz.c
 MINIZ_OBJ = $(MINIZ_SRC:.c=.o)
 
+# Denoiser
+DENOSIER_SRC = $(SRC_DIR)/denoiser.c
+DENOSIER_OBJ = $(DENOSIER_SRC:.c=.o)
+
+CFLAGS += -Ionnxruntime/include
+CXXFLAGS += -Ionnxruntime/include
+
 # GUI source files
 GUI_SRCS = $(SRC_DIR)/main_gui.c $(SRC_DIR)/gui.c
 GUI_OBJS = $(GUI_SRCS:.c=.o)
@@ -40,13 +47,15 @@ all: $(TARGET)
 # Release build - compile and auto-cleanup object files
 release: $(TARGET)
 	@echo "Cleaning up object files..."
-	@rm -f $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ)
+	@rm -f $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ) $(DENOSIER_OBJ)
 
 	@echo "Build complete! Object files cleaned."
 
 # Build GUI executable
-$(TARGET): $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ)
-	$(CXX) $(CXXFLAGS) $(GTK_CFLAGS) -o $@ $^ $(LDFLAGS) $(GTK_LIBS)
+$(TARGET): $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ) $(DENOSIER_OBJ)
+	$(CXX) $(CXXFLAGS) $(GTK_CFLAGS) -o $@ $^ $(LDFLAGS) $(GTK_LIBS) \
+	-Lonnxruntime/lib -lonnxruntime \
+	-Wl,-rpath,@executable_path/onnxruntime/lib
 
 # Compile common source files
 $(SRC_DIR)/%.o: $(SRC_DIR)/%.c
@@ -68,7 +77,7 @@ debug: clean all
 
 # Clean build artifacts
 clean:
-	rm -f $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ) $(TARGET)
+	rm -f $(COMMON_OBJS) $(GUI_OBJS) $(CPP_OBJS) $(MINIZ_OBJ) $(DENOSIER_OBJ) $(TARGET)
 	rm -f $(OUTPUT_DIR)/*.bmp
 
 # Run GUI
